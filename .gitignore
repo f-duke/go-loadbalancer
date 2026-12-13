@@ -1,0 +1,12 @@
+# binarios
+*.exe
+*.test
+*.out
+/bin/
+
+# editores
+.vscode/
+.idea/
+
+# entorno
+.env
