@@ -4,13 +4,18 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 )
 
 func main() {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "Hola")
+		fmt.Fprintf(w, "Hola desde el puerto %s\n", port)
 	})
 
-	log.Println("Servidor escuchando en : 8080")
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	log.Println("Servidor escuchando en:", port)
+	log.Fatal(http.ListenAndServe(":"+port, nil))
 }

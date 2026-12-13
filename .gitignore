@@ -6,7 +6,6 @@
 
 # editores
 .vscode/
-.idea/
 
 # entorno
 .env
