@@ -1,74 +1,127 @@
 # go-loadbalancer
 
-**Balanceador de carga L7 y proxy reverso escrito en Go** — proyecto construido desde cero para practicar backend, redes e infraestructura.
+Balanceador de carga HTTP con round robin escrito en Go.
 
 [![CI](https://github.com/f-duke/go-loadbalancer/actions/workflows/go.yml/badge.svg)](https://github.com/f-duke/go-loadbalancer/actions/workflows/go.yml)
 
-**Estado:** MVP funcional con un único backend y CI configurado.  
-**Objetivo:** evolucionar hacia un balanceador con múltiples backends, health checks y algoritmos de selección.
-
----
-
-## Qué es
-
-`go-loadbalancer` es un servidor HTTP compuesto por dos piezas independientes:
-
-- Un **backend** sencillo que responde indicando el puerto en el que se está ejecutando.
-- Un **proxy reverso** que escucha en el puerto `8080` y reenvía las solicitudes al backend.
-
-El proyecto forma parte de una implementación gradual de un balanceador de cargas. Por ahora el proxy envía todo el tráfico a un único backend fijo (`http://localhost:8081`).
-
----
+Este proyecto contiene un backend HTTP sencillo y un proxy reverso que distribuye las solicitudes entre dos instancias backend mediante round robin.
 
 ## Arquitectura
 
 ```text
 Cliente
-  |
-  | http://localhost:8080
-  v
-Load balancer (proxy reverso)
-  |
-  | http://localhost:8081
-  v
-Backend (servidor HTTP)
+   |
+   | http://localhost:9090
+   v
+Load balancer
+   |
+   +---------- round robin ----------+
+   |                                 |
+   v                                 v
+Backend 1                         Backend 2
+http://localhost:8080             http://localhost:8090
 ```
 
-- `backend/main.go`: servidor HTTP basado en `net/http` y `ServeMux` con ruta `GET /`. Escucha en el puerto definido por la variable de entorno `PORT` (o `8080` por defecto).
-- `loadbalancer/main.go`: proxy reverso basado en `httputil.NewSingleHostReverseProxy`. Escucha en `8080` y reenvía las solicitudes a `http://localhost:8081`.
+El balanceador alterna las solicitudes entre los dos backends:
 
-> **Nota sobre puertos:** como el balanceador usa el puerto `8080`, el backend debe arrancarse con `PORT=8081` para evitar conflictos.
+```text
+Solicitud 1 -> Backend 1
+Solicitud 2 -> Backend 2
+Solicitud 3 -> Backend 1
+Solicitud 4 -> Backend 2
+```
 
----
+## Componentes
+
+### Backend
+
+Ubicado en `backend/main.go`.
+
+- Utiliza `net/http` y `http.NewServeMux`.
+- Expone únicamente `GET /`.
+- Carga variables desde `.env` con `godotenv`.
+- Usa `PORT` para configurar su puerto.
+- Usa `8080` si `PORT` no está definida.
+- Devuelve el puerto en el que está ejecutándose.
+
+### Load balancer
+
+Ubicado en `loadbalancer/main.go`.
+
+- Utiliza `httputil.NewSingleHostReverseProxy`.
+- Carga variables desde `.env` con `godotenv`.
+- Lee `LB_PORT`, `BACKEND1_URL` y `BACKEND2_URL`.
+- Valida que las tres variables estén configuradas.
+- Crea un proxy inverso para cada backend.
+- Reparte las solicitudes con round robin.
+- Usa `sync.Mutex` para proteger el turno compartido entre solicitudes concurrentes.
+- Registra el backend seleccionado antes de reenviar cada solicitud.
 
 ## Requisitos
 
-- Go 1.27 o superior (el workflow de CI toma la versión definida en `go.mod`)
+- Go 1.27 o superior
+- Dos instancias backend disponibles
+- Archivo `.env` en la raíz del proyecto
 
----
+## Configuración
+
+Crea un archivo `.env` en la raíz del proyecto:
+
+```dotenv
+PORT=8080
+LB_PORT=9090
+BACKEND1_URL=http://localhost:8080
+BACKEND2_URL=http://localhost:8090
+```
+
+Variables:
+
+| Variable | Componente | Descripción | Valor predeterminado |
+|---|---|---|---|
+| `PORT` | Backend | Puerto del servidor backend | `8080` |
+| `LB_PORT` | Balanceador | Puerto del proxy inverso | Sin valor predeterminado |
+| `BACKEND1_URL` | Balanceador | URL del primer backend | Sin valor predeterminado |
+| `BACKEND2_URL` | Balanceador | URL del segundo backend | Sin valor predeterminado |
+
+El balanceador no inicia si falta `LB_PORT`, `BACKEND1_URL` o `BACKEND2_URL`.
 
 ## Ejecución
 
-Abre dos terminales dentro de la raíz del proyecto.
+Abre tres terminales en la raíz del proyecto.
 
-### 1. Iniciar el backend
+### 1. Iniciar el primer backend
 
 En Linux o macOS:
 
 ```bash
-PORT=8081 go run ./backend
+PORT=8080 go run ./backend
 ```
 
 En Windows PowerShell:
 
 ```powershell
-$env:PORT="8081"
+$env:PORT="8080"
 go run ./backend
 ```
 
-El backend quedará disponible en `http://localhost:8081`.
+### 2. Iniciar el segundo backend
 
-### 2. Iniciar el balanceador
+Como el backend usa el mismo archivo `.env`, ajusta temporalmente `PORT` al iniciar el proceso.
+
+En Linux o macOS:
+
+```bash
+PORT=8090 go run ./backend
+```
+
+En Windows PowerShell:
+
+```powershell
+$env:PORT="8090"
+go run ./backend
+```
+
+### 3. Iniciar el balanceador
 
 En otra terminal:
 
@@ -76,71 +129,86 @@ En otra terminal:
 go run ./loadbalancer
 ```
 
-El balanceador escuchará en `http://localhost:8080`.
-
----
+El balanceador escuchará en `http://localhost:9090` con la configuración mostrada.
 
 ## Prueba
 
-Con ambos servicios en ejecución:
+Realiza varias solicitudes al balanceador:
 
 ```bash
-curl http://localhost:8080
+curl http://localhost:9090
+curl http://localhost:9090
+curl http://localhost:9090
+curl http://localhost:9090
 ```
 
-Respuesta esperada:
+Las respuestas alternarán entre los dos puertos:
 
 ```text
-Hola desde el puerto 8081
+Hola desde el puerto 8080
+Hola desde el puerto 8090
+Hola desde el puerto 8080
+Hola desde el puerto 8090
 ```
 
----
+## Compilación y pruebas
 
-## Compilación
+Compila todos los paquetes:
 
 ```bash
 go build ./...
 ```
 
----
+Ejecuta las pruebas disponibles:
+
+```bash
+go test ./...
+```
+
+## Integración continua
+
+El workflow `.github/workflows/go.yml` se ejecuta ante:
+
+- Push a `main`
+- Pull requests hacia `main`
+
+El workflow utiliza la versión de Go indicada en `go.mod` y ejecuta:
+
+```bash
+go build -v ./...
+go test -v ./...
+```
+
+## Dependencia
+
+El proyecto usa [`github.com/joho/godotenv`](https://github.com/joho/godotenv) para cargar las variables de entorno desde `.env`.
+
+El módulo se declara en `go.mod` y sus comprobaciones están registradas en `go.sum`.
 
 ## Estado actual
 
-- Backend HTTP basado en `net/http` con `ServeMux` y ruta `GET /`
-- Puerto del backend configurable mediante la variable de entorno `PORT`
-- Proxy reverso basado en `httputil.NewSingleHostReverseProxy`
-- Balanceo hacia un único backend fijo en `http://localhost:8081`
-- Separación del código en carpetas independientes (`backend/` y `loadbalancer/`)
-- `.gitignore` configurado
-- Integración continua con GitHub Actions usando la versión de Go definida en `go.mod`
-
----
+- Backend HTTP configurable por entorno
+- Ruta `GET /` implementada con `http.ServeMux`
+- Dos proxies inversos configurados con variables de entorno
+- Distribución round robin
+- Protección concurrente del turno con `sync.Mutex`
+- Validación de variables obligatorias
+- Carga de `.env`
+- Compilación y pruebas con GitHub Actions
 
 ## Próximas mejoras
 
-- [ ] Varios backends configurables
-- [ ] Health checks para comprobar disponibilidad
-- [ ] Verificación concurrente de endpoints HTTP
-- [ ] Selección mediante round robin u otros algoritmos
-- [ ] Gestión de errores y reintentos
-- [ ] Configuración por archivo (YAML/JSON) para backends y timeouts
-- [ ] Apagado ordenado (graceful shutdown)
-- [ ] Logs estructurados y métricas básicas
-- [ ] Pruebas automatizadas
-- [ ] Benchmarks con `hey` / `wrk`
-
----
-
-## Decisiones de diseño
-
-- **`httputil.NewSingleHostReverseProxy`**: forma idiomática de la librería estándar para construir un proxy reverso; maneja cabeceras, streaming y errores sin dependencias externas.
-- **`ServeMux` y ruta `GET /`**: enrutamiento explícito y compatible con los métodos HTTP modernos de Go.
-- **Concurrencia vía `net/http`**: cada solicitud se atiende en su propia goroutine; el proxy se mantiene sin estado.
-- **Puerto configurable en el backend**: permite ejecutarlo en distintos puertos sin recompilar y facilita las pruebas locales.
-- **Separación backend / loadbalancer**: permite probar el proxy de forma aislada y añadir más backends en el futuro sin tocar el código del servidor de pruebas.
-- **CI basada en `go.mod`**: evita fijar una versión de Go duplicada en el workflow y mantiene consistencia con el proyecto.
-
----
+- [ ] Health checks activos para los backends
+- [ ] Retiro temporal de backends no disponibles
+- [ ] Reintentos ante errores
+- [ ] Parámetros de timeout
+- [ ] Configuración de más de dos backends
+- [ ] Soporte dinámico para añadir o quitar nodos
+- [ ] Métricas y estado del balanceador
+- [ ] Logs estructurados
+- [ ] Pruebas unitarias e integración
+- [ ] Apagado ordenado
+- [ ] Benchmarks con `hey` o `wrk`
 
 ## Estructura del proyecto
 
@@ -148,19 +216,14 @@ go build ./...
 .
 ├── .github/
 │   └── workflows/
+│       └── go.yml
 ├── backend/
 │   └── main.go
 ├── loadbalancer/
 │   └── main.go
+├── .env
 ├── .gitignore
 ├── go.mod
+├── go.sum
 └── README.md
-```
-
----
-
-## Benchmark (cuando esté disponible)
-
-```bash
-hey -n 10000 -c 100 http://localhost:8080/
 ```
