@@ -6,6 +6,8 @@
 
 # editores
 .vscode/
+.idea/
+Thumbs.db
 
 # entorno
 .env

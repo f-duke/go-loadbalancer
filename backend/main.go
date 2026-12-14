@@ -5,17 +5,21 @@ import (
 	"log"
 	"net/http"
 	"os"
+
+	"github.com/joho/godotenv"
 )
 
 func main() {
-
-	mux := http.NewServeMux()
+	_ = godotenv.Load() // Cargar variables de entorno desde el archivo .env
 
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
 
+	// Crear un nuevo enrutador HTTP
+	mux := http.NewServeMux()
+	// Definir un manejador para la ruta raíz
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "Hola desde el puerto %s\n", port)
 	})
