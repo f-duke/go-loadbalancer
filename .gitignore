@@ -3,10 +3,12 @@
 *.test
 *.out
 /bin/
+.LEAN-CTX.md
 
 # editores
 .vscode/
 .idea/
+.zed/
 Thumbs.db
 
 # entorno

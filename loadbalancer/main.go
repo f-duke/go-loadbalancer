@@ -25,8 +25,8 @@ func main() {
 	}
 
 	var (
-		mu           sync.Mutex
-		turnoBackend = 1
+		mu    sync.Mutex
+		turno = 0
 	)
 
 	//hay que validar que no falte nada
@@ -48,23 +48,13 @@ func main() {
 
 	// Manejar las peticiones entrantes y redirigirlas al backend según el turno
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		var destino string
-		var proxy *httputil.ReverseProxy
-
 		mu.Lock()
-		if turnoBackend == 1 {
-			proxy = proxies[0]
-			turnoBackend = 2
-			destino = urls[0]
-		} else {
-			proxy = proxies[1]
-			turnoBackend = 1
-			destino = urls[1]
-		}
-
+		i := turno
+		turno = (turno + 1) % len(proxies)
 		mu.Unlock()
-		log.Print("Enviando datos al servidor..: ", destino)
-		proxy.ServeHTTP(w, r)
+
+		log.Print("Enviando datos al servidor..: ", turno)
+		proxies[i].ServeHTTP(w, r)
 
 	})
 
