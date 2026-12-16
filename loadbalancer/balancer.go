@@ -1,54 +1,69 @@
 package loadbalancer
 
 import (
-	"log"
+	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"sync"
 )
 
-type Balancer struct {
-	proxies []*httputil.ReverseProxy
-	turno   int
-	mu      sync.Mutex
+// Cada backend guarda su dirección, su estado y el proxy que recibe las solicitudes.
+type backend struct {
+	url     string
+	healthy bool
+	proxy   *httputil.ReverseProxy
 }
 
-// ServeHTTP implements [http.Handler].
+type Balancer struct {
+	backends []backend
+	turno    int
+	mu       sync.Mutex
+}
+
+// ServeHTTP elige un backend saludable y le reenvía la solicitud.
 func (b *Balancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b.mu.Lock()
 
-	if len(b.proxies) == 0 {
-		http.Error(w, "No hay servidores disponibles", http.StatusServiceUnavailable)
-		b.mu.Unlock()
+	var proxy *httputil.ReverseProxy
+	// Buscamos desde el último turno y saltamos los backends que no están saludables.
+	for offset := 0; offset < len(b.backends); offset++ {
+		index := (b.turno + offset) % len(b.backends)
+		if b.backends[index].healthy {
+			proxy = b.backends[index].proxy
+			// La próxima solicitud empieza después del backend elegido.
+			b.turno = (index + 1) % len(b.backends)
+			break
+		}
+	}
+	b.mu.Unlock()
 
+	if proxy == nil {
+		http.Error(w, "No hay servidores disponibles", http.StatusServiceUnavailable)
 		return
 	}
 
-	proxy := b.proxies[b.turno]
-	b.turno = (b.turno + 1) % len(b.proxies)
-	b.mu.Unlock()
-
+	// Liberamos el candado antes de reenviar; una respuesta lenta no bloquea otras solicitudes.
 	proxy.ServeHTTP(w, r)
 }
 
-func PrepararBalanceador() *Balancer {
-	//obtenemos las URLS DE LAS CONFIG
-	cfg, err := CargarConfiguracion()
-	if err != nil {
-		log.Fatalf("Error al cargar la configuración: %v", err)
-	}
-
-	proxies := make([]*httputil.ReverseProxy, 0, len(cfg.URLsBackends))
-
-	// Parseamos las URLs y creamos los proxies
+func PrepararBalanceador(cfg Config) (*Balancer, error) {
+	backends := make([]backend, 0, len(cfg.URLsBackends))
 	for i, backendURL := range cfg.URLsBackends {
-		parsedURL, err := url.Parse(backendURL)
+		target, err := url.Parse(backendURL)
 		if err != nil {
-			log.Printf("Backend %d inválido (%s): %v — se omite", i, backendURL, err)
-			continue
+			return nil, fmt.Errorf("URL del backend %d inválida: %w", i+1, err)
 		}
-		proxies = append(proxies, httputil.NewSingleHostReverseProxy(parsedURL))
+
+		if target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
+			return nil, fmt.Errorf("URL del backend %d debe ser absoluta y usar http o https", i+1)
+		}
+		backends = append(backends, backend{
+			url:     target.String(),
+			healthy: true,
+			proxy:   httputil.NewSingleHostReverseProxy(target),
+		})
 	}
-	return &Balancer{proxies: proxies}
+
+	return &Balancer{backends: backends}, nil
 }
