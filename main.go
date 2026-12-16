@@ -8,16 +8,14 @@ import (
 )
 
 func main() {
-	config, err := loadbalancer.CargarConfiguracion()
-	if err != nil {
-		log.Fatal(err)
+	config, error := loadbalancer.CargarConfiguracion()
+	if error != nil {
+		log.Fatal(error)
 	}
 
-	balanceador, err := loadbalancer.PrepararBalanceador(config)
-	if err != nil {
-		log.Fatal(err)
-	}
+	balanceador := loadbalancer.PrepararBalanceador()
 	loadbalancer.IniciarChequeos(balanceador)
 
 	log.Fatal(http.ListenAndServe(":"+config.PuertoBalanceador, balanceador))
+
 }
