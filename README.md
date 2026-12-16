@@ -1,6 +1,6 @@
 # go-loadbalancer
 
-Balanceador de carga HTTP con round robin escrito en Go.
+Balanceador de carga HTTP con round robin escrito en Go. El servidor recibe solicitudes y las reenvía alternativamente a dos backends configurados por variables de entorno.
 
 [![CI](https://github.com/f-duke/go-loadbalancer/actions/workflows/go.yml/badge.svg)](https://github.com/f-duke/go-loadbalancer/actions/workflows/go.yml)
 
@@ -13,7 +13,7 @@ Cliente
    |
    | http://localhost:9090
    v
-Load balancer
+Balanceador
    |
    +---------- round robin ----------+
    |                                 |
@@ -38,7 +38,7 @@ Solicitud 4 -> Backend 2
 Ubicado en `backend/main.go`.
 
 - Utiliza `net/http` y `http.NewServeMux`.
-- Expone únicamente `GET /`.
+- Responde en la ruta `/`.
 - Carga variables desde `.env` con `godotenv`.
 - Usa `PORT` para configurar su puerto.
 - Usa `8080` si `PORT` no está definida.
@@ -46,22 +46,22 @@ Ubicado en `backend/main.go`.
 
 ### Load balancer
 
-Ubicado en `loadbalancer/main.go`.
+El ejecutable está en `main.go`; la lógica del balanceador está en el paquete `loadbalancer/`.
 
 - Utiliza `httputil.NewSingleHostReverseProxy`.
-- Carga variables desde `.env` con `godotenv`.
+- Carga la configuración desde variables de entorno o `.env` con `godotenv`.
 - Lee `LB_PORT`, `BACKEND1_URL` y `BACKEND2_URL`.
 - Valida que las tres variables estén configuradas.
 - Crea un proxy inverso para cada backend.
 - Reparte las solicitudes con round robin.
 - Usa `sync.Mutex` para proteger el turno compartido entre solicitudes concurrentes.
-- Registra el backend seleccionado antes de reenviar cada solicitud.
+- Devuelve `503 Service Unavailable` si no hay proxies disponibles.
 
 ## Requisitos
 
-- Go 1.27 o superior
+- Go 1.27.4 o superior
 - Dos instancias backend disponibles
-- Archivo `.env` en la raíz del proyecto
+- Variables de entorno configuradas o un archivo `.env` en la raíz del proyecto
 
 ## Configuración
 
@@ -123,10 +123,10 @@ go run ./backend
 
 ### 3. Iniciar el balanceador
 
-En otra terminal:
+En otra terminal, desde la raíz del proyecto:
 
 ```bash
-go run ./loadbalancer
+go run .
 ```
 
 El balanceador escuchará en `http://localhost:9090` con la configuración mostrada.
@@ -165,6 +165,8 @@ Ejecuta las pruebas disponibles:
 go test ./...
 ```
 
+Actualmente no hay pruebas automatizadas implementadas.
+
 ## Integración continua
 
 El workflow `.github/workflows/go.yml` se ejecuta ante:
@@ -188,7 +190,7 @@ El módulo se declara en `go.mod` y sus comprobaciones están registradas en `go
 ## Estado actual
 
 - Backend HTTP configurable por entorno
-- Ruta `GET /` implementada con `http.ServeMux`
+- Ruta `/` implementada con `http.ServeMux`
 - Dos proxies inversos configurados con variables de entorno
 - Distribución round robin
 - Protección concurrente del turno con `sync.Mutex`
@@ -196,17 +198,20 @@ El módulo se declara en `go.mod` y sus comprobaciones están registradas en `go
 - Carga de `.env`
 - Compilación y pruebas con GitHub Actions
 
-## Próximas mejoras
+## Limitaciones y próximas mejoras
 
-- [ ] Health checks activos para los backends
-- [ ] Retiro temporal de backends no disponibles
+- Los chequeos periódicos de backends todavía no afectan qué proxy selecciona el round robin.
+- Los chequeos no tienen timeout configurado.
+- La configuración admite exactamente dos backends.
+- No hay pruebas unitarias ni de integración.
+
 - [ ] Reintentos ante errores
 - [ ] Parámetros de timeout
+- [ ] Integración de los health checks con la selección de backends
 - [ ] Configuración de más de dos backends
 - [ ] Soporte dinámico para añadir o quitar nodos
 - [ ] Métricas y estado del balanceador
 - [ ] Logs estructurados
-- [ ] Pruebas unitarias e integración
 - [ ] Apagado ordenado
 - [ ] Benchmarks con `hey` o `wrk`
 
@@ -217,11 +222,14 @@ El módulo se declara en `go.mod` y sus comprobaciones están registradas en `go
 ├── .github/
 │   └── workflows/
 │       └── go.yml
+├── main.go
 ├── backend/
 │   └── main.go
 ├── loadbalancer/
-│   └── main.go
-├── .env
+│   ├── balancer.go
+│   ├── config.go
+│   └── health.go
+├── .env (local, ignorado por Git)
 ├── .gitignore
 ├── go.mod
 ├── go.sum
