@@ -44,18 +44,20 @@ Ubicado en `backend/main.go`.
 - Usa `8080` si `PORT` no está definida.
 - Devuelve el puerto en el que está ejecutándose.
 
-### Load balancer
+### Balanceador
 
 El ejecutable está en `main.go`; la lógica del balanceador está en el paquete `loadbalancer/`.
 
 - Utiliza `httputil.NewSingleHostReverseProxy`.
 - Carga la configuración desde variables de entorno o `.env` con `godotenv`.
 - Lee `LB_PORT`, `BACKEND1_URL` y `BACKEND2_URL`.
-- Valida que las tres variables estén configuradas.
+- Valida que las variables requeridas estén configuradas y que las URL de los backends sean absolutas con esquema `http` o `https`.
 - Crea un proxy inverso para cada backend.
 - Reparte las solicitudes con round robin.
-- Usa `sync.Mutex` para proteger el turno compartido entre solicitudes concurrentes.
-- Devuelve `503 Service Unavailable` si no hay proxies disponibles.
+- Comprueba cada backend antes de empezar a escuchar y luego cada 5 segundos.
+- Usa un timeout de 2 segundos para cada chequeo; solo considera saludables las respuestas HTTP 2xx.
+- Omite los backends no saludables y devuelve `503 Service Unavailable` si ninguno está disponible.
+- Usa `sync.Mutex` para proteger el estado de salud y el turno entre solicitudes concurrentes.
 
 ## Requisitos
 
@@ -83,7 +85,7 @@ Variables:
 | `BACKEND1_URL` | Balanceador | URL del primer backend | Sin valor predeterminado |
 | `BACKEND2_URL` | Balanceador | URL del segundo backend | Sin valor predeterminado |
 
-El balanceador no inicia si falta `LB_PORT`, `BACKEND1_URL` o `BACKEND2_URL`.
+El balanceador no inicia si falta `LB_PORT`, `BACKEND1_URL` o `BACKEND2_URL`, o si una URL de backend no es válida.
 
 ## Ejecución
 
@@ -165,7 +167,7 @@ Ejecuta las pruebas disponibles:
 go test ./...
 ```
 
-Actualmente no hay pruebas automatizadas implementadas.
+Las pruebas cubren el round robin, la selección de backends saludables, la respuesta 503, la recuperación y las solicitudes concurrentes.
 
 ## Integración continua
 
@@ -193,6 +195,7 @@ El módulo se declara en `go.mod` y sus comprobaciones están registradas en `go
 - Ruta `/` implementada con `http.ServeMux`
 - Dos proxies inversos configurados con variables de entorno
 - Distribución round robin
+- Chequeos de salud con timeout y recuperación automática
 - Protección concurrente del turno con `sync.Mutex`
 - Validación de variables obligatorias
 - Carga de `.env`
@@ -200,14 +203,11 @@ El módulo se declara en `go.mod` y sus comprobaciones están registradas en `go
 
 ## Limitaciones y próximas mejoras
 
-- Los chequeos periódicos de backends todavía no afectan qué proxy selecciona el round robin.
-- Los chequeos no tienen timeout configurado.
 - La configuración admite exactamente dos backends.
-- No hay pruebas unitarias ni de integración.
+- El timeout de las solicitudes reenviadas aún no es configurable.
 
 - [ ] Reintentos ante errores
-- [ ] Parámetros de timeout
-- [ ] Integración de los health checks con la selección de backends
+- [ ] Configuración de timeouts para las solicitudes reenviadas
 - [ ] Configuración de más de dos backends
 - [ ] Soporte dinámico para añadir o quitar nodos
 - [ ] Métricas y estado del balanceador
@@ -227,6 +227,7 @@ El módulo se declara en `go.mod` y sus comprobaciones están registradas en `go
 │   └── main.go
 ├── loadbalancer/
 │   ├── balancer.go
+│   ├── balancer_test.go
 │   ├── config.go
 │   └── health.go
 ├── .env (local, ignorado por Git)
