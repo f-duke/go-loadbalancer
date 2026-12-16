@@ -1,7 +1,6 @@
 package loadbalancer
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -14,41 +13,25 @@ const (
 	healthCheckTimeout = 2 * time.Second
 )
 
-func IniciarChequeos(ctx context.Context, balancer *Balancer) {
+func IniciarChequeos(balancer *Balancer) {
 	client := &http.Client{Timeout: healthCheckTimeout}
 	// Revisamos una vez de inmediato para no esperar al primer intervalo.
-	checkBackends(ctx, balancer, client)
+	checkBackends(balancer, client)
 
 	go func() {
 		ticker := time.NewTicker(healthCheckInterval)
 		defer ticker.Stop()
 
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				checkBackends(ctx, balancer, client)
-			}
+		for range ticker.C {
+			checkBackends(balancer, client)
 		}
 	}()
 }
 
-func checkBackends(ctx context.Context, balancer *Balancer, client *http.Client) {
+func checkBackends(balancer *Balancer, client *http.Client) {
 	for i := range balancer.backends {
-		if ctx.Err() != nil {
-			return
-		}
-
 		backendURL := balancer.backends[i].url
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, backendURL, nil)
-		var resp *http.Response
-		if err == nil {
-			resp, err = client.Do(request)
-		}
-		if err != nil && ctx.Err() != nil {
-			return
-		}
+		resp, err := client.Get(backendURL)
 		if err == nil {
 			// Solo una respuesta 2xx indica que el backend puede recibir solicitudes.
 			if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
