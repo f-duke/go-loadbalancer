@@ -1,6 +1,7 @@
 package loadbalancer
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func backendForTest(t *testing.T, server *httptest.Server) backend {
@@ -121,19 +123,19 @@ func TestHealthCheckUpdatesBackendStatus(t *testing.T) {
 	balancer := &Balancer{backends: []backend{backendForTest(t, server)}}
 	client := &http.Client{Timeout: healthCheckTimeout}
 
-	checkBackends(balancer, client)
+	checkBackends(context.Background(), balancer, client)
 	if !balancer.backends[0].healthy {
 		t.Fatal("backend should be healthy after a 200 response")
 	}
 
 	status.Store(http.StatusServiceUnavailable)
-	checkBackends(balancer, client)
+	checkBackends(context.Background(), balancer, client)
 	if balancer.backends[0].healthy {
 		t.Fatal("backend should be unhealthy after a 503 response")
 	}
 
 	status.Store(http.StatusOK)
-	checkBackends(balancer, client)
+	checkBackends(context.Background(), balancer, client)
 	if !balancer.backends[0].healthy {
 		t.Fatal("backend should recover after a 200 response")
 	}
@@ -141,9 +143,53 @@ func TestHealthCheckUpdatesBackendStatus(t *testing.T) {
 
 func TestPrepararBalanceadorRejectsInvalidBackendURL(t *testing.T) {
 	_, err := PrepararBalanceador(Config{
-		URLsBackends: []string{"ftp://localhost:8080"},
+		URLsBackends:               []string{"ftp://localhost:8080"},
+		ProxyResponseHeaderTimeout: time.Second,
 	})
 	if err == nil {
 		t.Fatal("expected invalid backend URL to return an error")
+	}
+}
+
+func TestBalancerAppliesProxyResponseHeaderTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	balancer, err := PrepararBalanceador(Config{
+		URLsBackends:               []string{server.URL},
+		ProxyResponseHeaderTimeout: 20 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recorder := httptest.NewRecorder()
+	balancer.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+	if recorder.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadGateway)
+	}
+}
+
+func TestPrepararBalanceadorAcceptsMoreThanTwoBackends(t *testing.T) {
+	servers := make([]*httptest.Server, 3)
+	urls := make([]string, len(servers))
+	for i := range servers {
+		servers[i] = httptest.NewServer(http.NotFoundHandler())
+		defer servers[i].Close()
+		urls[i] = servers[i].URL
+	}
+
+	balancer, err := PrepararBalanceador(Config{
+		URLsBackends:               urls,
+		ProxyResponseHeaderTimeout: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(balancer.backends); got != len(servers) {
+		t.Fatalf("backend count = %d, want %d", got, len(servers))
 	}
 }

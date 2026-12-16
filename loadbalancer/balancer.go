@@ -48,6 +48,20 @@ func (b *Balancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func PrepararBalanceador(cfg Config) (*Balancer, error) {
+	if len(cfg.URLsBackends) == 0 {
+		return nil, fmt.Errorf("se requiere al menos un backend")
+	}
+	if cfg.ProxyResponseHeaderTimeout <= 0 {
+		return nil, fmt.Errorf("el timeout de respuesta del proxy debe ser mayor que cero")
+	}
+
+	defaultTransport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, fmt.Errorf("http.DefaultTransport no es un *http.Transport")
+	}
+	transport := defaultTransport.Clone()
+	transport.ResponseHeaderTimeout = cfg.ProxyResponseHeaderTimeout
+
 	backends := make([]backend, 0, len(cfg.URLsBackends))
 	for i, backendURL := range cfg.URLsBackends {
 		target, err := url.Parse(backendURL)
@@ -58,10 +72,13 @@ func PrepararBalanceador(cfg Config) (*Balancer, error) {
 		if target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
 			return nil, fmt.Errorf("URL del backend %d debe ser absoluta y usar http o https", i+1)
 		}
+
+		proxy := httputil.NewSingleHostReverseProxy(target)
+		proxy.Transport = transport
 		backends = append(backends, backend{
 			url:     target.String(),
 			healthy: true,
-			proxy:   httputil.NewSingleHostReverseProxy(target),
+			proxy:   proxy,
 		})
 	}
 
