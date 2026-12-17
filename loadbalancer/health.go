@@ -1,35 +1,35 @@
 package loadbalancer
 
 import (
-	"log"
 	"net/http"
 	"time"
 )
 
 func IniciarChequeos(balancer *Balancer) {
-	alive := []bool{true, true}
-
-	cfg, err := CargarConfiguracion()
-	if err != nil {
-		log.Fatalf("Error al cargar la configuración: %v", err)
-	}
+	// Creamos un cliente HTTP con un timeout para los chequeos de salud
+	client := &http.Client{Timeout: 5 * time.Second}
 
 	go func() {
 		for {
-			for i, u := range cfg.URLsBackends {
-				resp, err := http.Get(u)
-				if err != nil {
-					balancer.mu.Lock()
-					alive[i] = false
-					balancer.mu.Unlock()
-				} else {
-					balancer.mu.Lock()
-					alive[i] = true
-					balancer.mu.Unlock()
-					resp.Body.Close()
-				}
+			for i := range balancer.Backends {
+				chequearBackend(client, balancer, i)
 			}
 			time.Sleep(5 * time.Second)
 		}
 	}()
+}
+
+func chequearBackend(client *http.Client, balancer *Balancer, index int) {
+	resp, err := client.Get(balancer.Backends[index].URL.String())
+
+	alive := err == nil && resp.StatusCode >= 200 && resp.StatusCode < 400
+
+	// Cerramos el cuerpo de la respuesta si no es nulo para evitar fugas de recursos
+	if resp != nil {
+		resp.Body.Close()
+	}
+
+	balancer.mu.Lock()
+	balancer.Backends[index].isAlive = alive
+	balancer.mu.Unlock()
 }

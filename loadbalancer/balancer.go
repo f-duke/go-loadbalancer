@@ -8,27 +8,45 @@ import (
 	"sync"
 )
 
+type Backend struct {
+	URL     *url.URL
+	isAlive bool
+	Proxy   *httputil.ReverseProxy
+}
 type Balancer struct {
-	proxies []*httputil.ReverseProxy
-	turno   int
-	mu      sync.Mutex
+	Backends []Backend
+	Turno    int
+	mu       sync.Mutex
 }
 
 // ServeHTTP implements [http.Handler].
 func (b *Balancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b.mu.Lock()
 
-	if len(b.proxies) == 0 {
-		http.Error(w, "No hay servidores disponibles", http.StatusServiceUnavailable)
-		b.mu.Unlock()
+	aliveIndexes := make([]int, 0, len(b.Backends))
+	for i := range b.Backends {
+		if b.Backends[i].isAlive {
+			aliveIndexes = append(aliveIndexes, i)
+		}
+	}
 
+	if len(aliveIndexes) == 0 {
+		b.mu.Unlock()
+		http.Error(w, "No hay servidores disponibles", http.StatusServiceUnavailable)
 		return
 	}
 
-	proxy := b.proxies[b.turno]
-	b.turno = (b.turno + 1) % len(b.proxies)
-	b.mu.Unlock()
+	//Vamos a elegir posicion de la lista de vivos y seleccionamos 1
+	selected := aliveIndexes[b.Turno%len(aliveIndexes)]
 
+	//Ya que seleccione uno, pasale el turno al sgt vivo
+	b.Turno = (b.Turno + 1) % len(aliveIndexes)
+
+	// Obtenemos el proxy del backend seleccionado
+	proxy := b.Backends[selected].Proxy
+
+	// Liberamos el lock antes de llamar a ServeHTTP para evitar deadlocks
+	b.mu.Unlock()
 	proxy.ServeHTTP(w, r)
 }
 
@@ -39,7 +57,7 @@ func PrepararBalanceador() *Balancer {
 		log.Fatalf("Error al cargar la configuración: %v", err)
 	}
 
-	proxies := make([]*httputil.ReverseProxy, 0, len(cfg.URLsBackends))
+	backends := make([]Backend, 0, len(cfg.URLsBackends))
 
 	// Parseamos las URLs y creamos los proxies
 	for i, backendURL := range cfg.URLsBackends {
@@ -48,7 +66,12 @@ func PrepararBalanceador() *Balancer {
 			log.Printf("Backend %d inválido (%s): %v — se omite", i, backendURL, err)
 			continue
 		}
-		proxies = append(proxies, httputil.NewSingleHostReverseProxy(parsedURL))
+		backends = append(backends, Backend{
+			URL:     parsedURL,
+			isAlive: false,
+			Proxy:   httputil.NewSingleHostReverseProxy(parsedURL),
+		})
 	}
-	return &Balancer{proxies: proxies}
+
+	return &Balancer{Backends: backends}
 }

@@ -55,6 +55,9 @@ El ejecutable está en `main.go`; la lógica del balanceador está en el paquete
 - Crea un proxy inverso para cada backend.
 - Reparte las solicitudes con round robin.
 - Usa `sync.Mutex` para proteger el turno compartido entre solicitudes concurrentes.
+- Comprueba periódicamente el estado de los backends.
+- Excluye del reparto los backends marcados como caídos.
+- Usa un timeout de 5 segundos para cada chequeo HTTP.
 - Devuelve `503 Service Unavailable` si no hay proxies disponibles.
 
 ## Requisitos
@@ -165,7 +168,8 @@ Ejecuta las pruebas disponibles:
 go test ./...
 ```
 
-Actualmente no hay pruebas automatizadas implementadas.
+Las pruebas automatizadas cubren el reparto round robin, el salto de backends caídos,
+la respuesta `503` y la actualización del estado vivo/muerto mediante los chequeos de salud.
 
 ## Integración continua
 
@@ -195,19 +199,17 @@ El módulo se declara en `go.mod` y sus comprobaciones están registradas en `go
 - Distribución round robin
 - Protección concurrente del turno con `sync.Mutex`
 - Validación de variables obligatorias
+- Validación de URLs HTTP y HTTPS
+- Chequeos periódicos de salud
+- Pruebas automatizadas del balanceador y los chequeos
 - Carga de `.env`
 - Compilación y pruebas con GitHub Actions
 
 ## Limitaciones y próximas mejoras
 
-- Los chequeos periódicos de backends todavía no afectan qué proxy selecciona el round robin.
-- Los chequeos no tienen timeout configurado.
 - La configuración admite exactamente dos backends.
-- No hay pruebas unitarias ni de integración.
 
 - [ ] Reintentos ante errores
-- [ ] Parámetros de timeout
-- [ ] Integración de los health checks con la selección de backends
 - [ ] Configuración de más de dos backends
 - [ ] Soporte dinámico para añadir o quitar nodos
 - [ ] Métricas y estado del balanceador
@@ -228,7 +230,8 @@ El módulo se declara en `go.mod` y sus comprobaciones están registradas en `go
 ├── loadbalancer/
 │   ├── balancer.go
 │   ├── config.go
-│   └── health.go
+│   ├── health.go
+│   └── balancer_test.go
 ├── .env (local, ignorado por Git)
 ├── .gitignore
 ├── go.mod
