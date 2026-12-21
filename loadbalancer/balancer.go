@@ -23,29 +23,27 @@ type Balancer struct {
 func (b *Balancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b.mu.Lock()
 
-	aliveIndexes := make([]int, 0, len(b.Backends))
+	//Creamos un slice de Backends
+	vivos := make([]*Backend, 0, len(b.Backends))
 	for i := range b.Backends {
 		if b.Backends[i].isAlive {
-			aliveIndexes = append(aliveIndexes, i)
+			vivos = append(vivos, &b.Backends[i])
 		}
 	}
 
-	if len(aliveIndexes) == 0 {
+	if len(vivos) == 0 {
 		b.mu.Unlock()
 		http.Error(w, "No hay servidores disponibles", http.StatusServiceUnavailable)
 		return
 	}
 
 	//Vamos a elegir posicion de la lista de vivos y seleccionamos 1
-	selected := aliveIndexes[b.Turno%len(aliveIndexes)]
+	proxy := vivos[b.Turno%len(vivos)].Proxy
 
-	//Ya que seleccione uno, pasale el turno al sgt vivo
-	b.Turno = (b.Turno + 1) % len(aliveIndexes)
+	//Vamos al siguiente
+	b.Turno++
 
-	// Obtenemos el proxy del backend seleccionado
-	proxy := b.Backends[selected].Proxy
-
-	// Liberamos el lock antes de llamar a ServeHTTP para evitar deadlocks
+	// Liberamos el lock antes de llamar a ServeHTTP, ya hicimos nuestro trabajo
 	b.mu.Unlock()
 	proxy.ServeHTTP(w, r)
 }
@@ -57,21 +55,18 @@ func PrepararBalanceador() *Balancer {
 		log.Fatalf("Error al cargar la configuración: %v", err)
 	}
 
-	backends := make([]Backend, 0, len(cfg.URLsBackends))
+	b := &Balancer{}
 
 	// Parseamos las URLs y creamos los proxies
-	for i, backendURL := range cfg.URLsBackends {
+	for _, backendURL := range cfg.URLsBackends {
 		parsedURL, err := url.Parse(backendURL)
 		if err != nil {
-			log.Printf("Backend %d inválido (%s): %v — se omite", i, backendURL, err)
+			log.Printf("Backend inválido (%s): %v — se omite", backendURL, err)
 			continue
 		}
-		backends = append(backends, Backend{
-			URL:     parsedURL,
-			isAlive: false,
-			Proxy:   httputil.NewSingleHostReverseProxy(parsedURL),
-		})
+		b.Backends = append(b.Backends, Backend{
+			URL:   parsedURL,
+			Proxy: httputil.NewSingleHostReverseProxy(parsedURL)})
 	}
-
-	return &Balancer{Backends: backends}
+	return b
 }
