@@ -9,12 +9,14 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Config es lo mínimo que necesita el balanceador para arrancar.
 type Config struct {
 	PuertoBalanceador string
 	URLsBackends      []string
 }
 
 func CargarConfiguracion() (Config, error) {
+	// Intentamos leer .env; si no existe, seguimos con las variables del entorno
 	_ = godotenv.Load()
 
 	config := Config{
@@ -25,7 +27,7 @@ func CargarConfiguracion() (Config, error) {
 		return Config{}, fmt.Errorf("Faltan variables de entorno. Asegúrate de tener LB_PORT y BACKEND_URLS configuradas.")
 	}
 
-	// Validación de URLs
+	// Validamos cada URL antes de crear proxies: solo http/https y con host
 	for _, rawURL := range config.URLsBackends {
 		parsedURL, err := url.ParseRequestURI(rawURL)
 		if err != nil {
@@ -41,6 +43,8 @@ func CargarConfiguracion() (Config, error) {
 	return config, nil
 }
 
+// cargarURLsBackends agarra BACKEND_URLS y lo separa por comas.
+// Ignoramos espacios y entradas vacías para bancar cosas como "url1, url2," sin romper.
 func cargarURLsBackends() []string {
 	raw := os.Getenv("BACKEND_URLS")
 	if strings.TrimSpace(raw) == "" {

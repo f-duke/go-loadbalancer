@@ -10,20 +10,21 @@ import (
 )
 
 func main() {
-	_ = godotenv.Load() // Cargar variables de entorno desde el archivo .env
+	// Si no hay .env seguimos con las variables que ya tenga el entorno
+	_ = godotenv.Load()
 
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
 
-	// Crear un nuevo enrutador HTTP
 	mux := http.NewServeMux()
-	// Definir un manejador para la ruta raíz
+
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "Hola desde el puerto %s\n", port)
 	})
 
+	// El balanceador pega acá para saber si el backend sigue vivo
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "ok desde el puerto %s\n", port)
 	})
