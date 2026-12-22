@@ -4,6 +4,8 @@ Un balanceador de carga HTTP con round robin escrito en Go. El proxy reparte las
 
 [![CI](https://github.com/f-duke/go-loadbalancer/actions/workflows/go.yml/badge.svg)](https://github.com/f-duke/go-loadbalancer/actions/workflows/go.yml)
 
+*Proyecto de aprendizaje. No está desplegado; el objetivo es practicar concurrencia y `net/http` en Go.*
+
 ## Cómo funciona
 
 ```text
