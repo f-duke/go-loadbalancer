@@ -22,7 +22,7 @@ Backend 1                         Backend 2
 http://localhost:8080             http://localhost:8090
 ```
 
-El balanceador alterna las solicitudes entre los dos backends:
+En el ejemplo con dos backends, el balanceador alterna las solicitudes así:
 
 ```text
 Solicitud 1 -> Backend 1
@@ -39,6 +39,7 @@ Ubicado en `backend/main.go`.
 
 - Utiliza `net/http` y `http.NewServeMux`.
 - Responde en la ruta `/`.
+- Responde `GET /health` con el estado del backend (lo usa el balanceador en sus chequeos).
 - Carga variables desde `.env` con `godotenv`.
 - Usa `PORT` para configurar su puerto.
 - Usa `8080` si `PORT` no está definida.
@@ -56,9 +57,11 @@ El ejecutable está en `main.go`; la lógica del balanceador está en el paquete
 - Reparte las solicitudes con round robin.
 - Usa `sync.Mutex` para proteger el turno compartido entre solicitudes concurrentes.
 - Comprueba periódicamente el estado de los backends.
+- Hace una ronda inicial de chequeos y luego repite cada 5 segundos contra `/health`.
+- Considera vivo un backend si responde 2xx/3xx; cualquier error o otro status lo marca caído.
 - Excluye del reparto los backends marcados como caídos.
 - Usa un timeout de 5 segundos para cada chequeo HTTP.
-- Devuelve `503 Service Unavailable` si no hay proxies disponibles.
+- Devuelve `503 Service Unavailable` si no hay backends vivos.
 
 ## Requisitos
 
@@ -88,7 +91,7 @@ El balanceador no inicia si falta `LB_PORT` o `BACKEND_URLS`, o si alguna URL de
 
 ## Ejecución
 
-Abre tres terminales en la raíz del proyecto.
+Para el ejemplo con dos backends, abre tres terminales en la raíz del proyecto.
 
 ### 1. Iniciar el primer backend
 
@@ -107,7 +110,7 @@ go run ./backend
 
 ### 2. Iniciar el segundo backend
 
-Como el backend usa el mismo archivo `.env`, ajusta temporalmente `PORT` al iniciar el proceso.
+Como el backend usa el mismo archivo `.env`, ajusta temporalmente `PORT` al iniciar el proceso. La variable definida en la terminal tiene prioridad sobre la del `.env` porque `godotenv` no sobrescribe variables ya presentes en el entorno.
 
 En Linux o macOS:
 
@@ -143,7 +146,7 @@ curl http://localhost:9090
 curl http://localhost:9090
 ```
 
-Las respuestas alternarán entre los dos puertos:
+Las respuestas alternarán entre los dos puertos del ejemplo:
 
 ```text
 Hola desde el puerto 8080
@@ -167,7 +170,8 @@ go test ./...
 ```
 
 Las pruebas automatizadas cubren el reparto round robin, el salto de backends caídos,
-la respuesta `503` y la actualización del estado vivo/muerto mediante los chequeos de salud.
+la respuesta `503`, la actualización del estado vivo/muerto mediante los chequeos de salud,
+la validación de configuración y el soporte de múltiples backends.
 
 ## Integración continua
 
@@ -192,7 +196,7 @@ El módulo se declara en `go.mod` y sus comprobaciones están registradas en `go
 ## Estado actual
 
 - Backend HTTP configurable por entorno
-- Ruta `/` implementada con `http.ServeMux`
+- Rutas `/` y `/health` implementadas con `http.ServeMux`
 - Proxies inversos para N backends configurados con variables de entorno
 - Distribución round robin
 - Protección concurrente del turno con `sync.Mutex`
