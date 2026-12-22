@@ -19,12 +19,12 @@ type Balancer struct {
 	mu       sync.Mutex
 }
 
-// ServeHTTP implements [http.Handler].
 func (b *Balancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b.mu.Lock()
 
-	//Creamos un slice de Backends
+	//Creamos un slice de Backends(para los vivos)
 	vivos := make([]*Backend, 0, len(b.Backends))
+
 	for i := range b.Backends {
 		if b.Backends[i].isAlive {
 			vivos = append(vivos, &b.Backends[i])
@@ -48,13 +48,7 @@ func (b *Balancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	proxy.ServeHTTP(w, r)
 }
 
-func PrepararBalanceador() *Balancer {
-	//obtenemos las URLS DE LAS CONFIG
-	cfg, err := CargarConfiguracion()
-	if err != nil {
-		log.Fatalf("Error al cargar la configuración: %v", err)
-	}
-
+func PrepararBalanceador(cfg Config) *Balancer {
 	b := &Balancer{}
 
 	// Parseamos las URLs y creamos los proxies

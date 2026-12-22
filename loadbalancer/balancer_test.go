@@ -21,8 +21,14 @@ func TestServeHTTPAlternatesBetweenAliveBackends(t *testing.T) {
 	}))
 	defer second.Close()
 
-	firstURL, _ := url.Parse(first.URL)
-	secondURL, _ := url.Parse(second.URL)
+	firstURL, err := url.Parse(first.URL)
+	if err != nil {
+		t.Fatalf("parse first backend URL: %v", err)
+	}
+	secondURL, err := url.Parse(second.URL)
+	if err != nil {
+		t.Fatalf("parse second backend URL: %v", err)
+	}
 
 	balancer := &Balancer{Backends: []Backend{
 		{URL: firstURL, isAlive: true, Proxy: newTestProxy(firstURL)},
@@ -49,7 +55,10 @@ func TestServeHTTPSkipsDeadBackends(t *testing.T) {
 	}))
 	defer aliveServer.Close()
 
-	aliveURL, _ := url.Parse(aliveServer.URL)
+	aliveURL, err := url.Parse(aliveServer.URL)
+	if err != nil {
+		t.Fatalf("parse alive backend URL: %v", err)
+	}
 	balancer := &Balancer{Backends: []Backend{
 		{URL: aliveURL, isAlive: false, Proxy: newTestProxy(aliveURL)},
 		{URL: aliveURL, isAlive: true, Proxy: newTestProxy(aliveURL)},
@@ -90,6 +99,12 @@ func TestChequearBackendUpdatesAliveState(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/health" {
+					t.Errorf("health check path = %q, want %q", r.URL.Path, "/health")
+				}
+				if r.Method != http.MethodGet {
+					t.Errorf("health check method = %q, want %q", r.Method, http.MethodGet)
+				}
 				w.WriteHeader(tt.statusCode)
 			}))
 			defer server.Close()
@@ -155,8 +170,7 @@ func TestCargarConfiguracionValidaEsquemaHTTP(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("LB_PORT", "9090")
-			t.Setenv("BACKEND1_URL", tt.backend)
-			t.Setenv("BACKEND2_URL", "http://localhost:8090")
+			t.Setenv("BACKEND_URLS", tt.backend+",http://localhost:8090")
 
 			_, err := CargarConfiguracion()
 
@@ -167,6 +181,79 @@ func TestCargarConfiguracionValidaEsquemaHTTP(t *testing.T) {
 				t.Fatalf("CargarConfiguracion rechazó la URL válida %q: %v", tt.backend, err)
 			}
 		})
+	}
+}
+
+func TestCargarConfiguracionLeeMultiplesBackends(t *testing.T) {
+	t.Setenv("LB_PORT", "9090")
+	t.Setenv("BACKEND_URLS", "http://localhost:8080, http://localhost:8090 , http://localhost:8091,")
+
+	cfg, err := CargarConfiguracion()
+	if err != nil {
+		t.Fatalf("CargarConfiguracion devolvió error: %v", err)
+	}
+
+	want := []string{
+		"http://localhost:8080",
+		"http://localhost:8090",
+		"http://localhost:8091",
+	}
+	if len(cfg.URLsBackends) != len(want) {
+		t.Fatalf("len(URLsBackends) = %d, want %d", len(cfg.URLsBackends), len(want))
+	}
+	for i := range want {
+		if cfg.URLsBackends[i] != want[i] {
+			t.Fatalf("URLsBackends[%d] = %q, want %q", i, cfg.URLsBackends[i], want[i])
+		}
+	}
+}
+
+func TestCargarConfiguracionFallaSinBackends(t *testing.T) {
+	t.Setenv("LB_PORT", "9090")
+	t.Setenv("BACKEND_URLS", "")
+
+	if _, err := CargarConfiguracion(); err == nil {
+		t.Fatal("CargarConfiguracion aceptó una lista de backends vacía")
+	}
+}
+
+func TestCargarConfiguracionFallaSinPuerto(t *testing.T) {
+	t.Setenv("LB_PORT", "")
+	t.Setenv("BACKEND_URLS", "http://localhost:8080")
+
+	if _, err := CargarConfiguracion(); err == nil {
+		t.Fatal("CargarConfiguracion aceptó LB_PORT vacío")
+	}
+}
+
+func TestPrepararBalanceadorCreaUnBackendPorURL(t *testing.T) {
+	cfg := Config{
+		PuertoBalanceador: "9090",
+		URLsBackends: []string{
+			"http://localhost:8080",
+			"http://localhost:8090",
+			"http://localhost:8091",
+		},
+	}
+
+	balancer := PrepararBalanceador(cfg)
+
+	if len(balancer.Backends) != len(cfg.URLsBackends) {
+		t.Fatalf("len(Backends) = %d, want %d", len(balancer.Backends), len(cfg.URLsBackends))
+	}
+	for i, backend := range balancer.Backends {
+		if backend.URL == nil {
+			t.Fatalf("Backends[%d].URL es nil", i)
+		}
+		if backend.URL.String() != cfg.URLsBackends[i] {
+			t.Fatalf("Backends[%d].URL = %q, want %q", i, backend.URL.String(), cfg.URLsBackends[i])
+		}
+		if backend.Proxy == nil {
+			t.Fatalf("Backends[%d].Proxy es nil", i)
+		}
+		if backend.isAlive {
+			t.Fatalf("Backends[%d].isAlive = true, want false inicialmente", i)
+		}
 	}
 }
 

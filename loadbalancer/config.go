@@ -19,15 +19,10 @@ func CargarConfiguracion() (Config, error) {
 
 	config := Config{
 		PuertoBalanceador: os.Getenv("LB_PORT"),
-		URLsBackends: []string{
-			os.Getenv("BACKEND1_URL"),
-			os.Getenv("BACKEND2_URL"),
-		},
+		URLsBackends:      cargarURLsBackends(),
 	}
-	if config.PuertoBalanceador == "" ||
-		config.URLsBackends[0] == "" ||
-		config.URLsBackends[1] == "" {
-		return Config{}, fmt.Errorf("Faltan variables de entorno. Asegúrate de tener LB_PORT, BACKEND1_URL y BACKEND2_URL configuradas.")
+	if config.PuertoBalanceador == "" || len(config.URLsBackends) == 0 {
+		return Config{}, fmt.Errorf("Faltan variables de entorno. Asegúrate de tener LB_PORT y BACKEND_URLS configuradas.")
 	}
 
 	// Validación de URLs
@@ -44,4 +39,22 @@ func CargarConfiguracion() (Config, error) {
 	}
 
 	return config, nil
+}
+
+func cargarURLsBackends() []string {
+	raw := os.Getenv("BACKEND_URLS")
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+
+	partes := strings.Split(raw, ",")
+	urls := make([]string, 0, len(partes))
+	for _, parte := range partes {
+		parte = strings.TrimSpace(parte)
+		if parte == "" {
+			continue
+		}
+		urls = append(urls, parte)
+	}
+	return urls
 }

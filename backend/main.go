@@ -24,6 +24,10 @@ func main() {
 		fmt.Fprintf(w, "Hola desde el puerto %s\n", port)
 	})
 
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "ok desde el puerto %s\n", port)
+	})
+
 	log.Println("Servidor escuchando en:", port)
 	log.Fatal(http.ListenAndServe(":"+port, mux))
 }
